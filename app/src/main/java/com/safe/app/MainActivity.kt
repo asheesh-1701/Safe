@@ -1,7 +1,10 @@
 package com.safe.app
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -304,6 +307,13 @@ fun MainScreen(repository: SafeRepository) {
 @Composable
 fun CaptureCard(capture: Capture, onClick: () -> Unit) {
     var visible by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    fun copyToClipboard(label: String, value: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -320,11 +330,19 @@ fun CaptureCard(capture: Capture, onClick: () -> Unit) {
                 Text(capture.username, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 if (visible) Text(capture.password, style = MaterialTheme.typography.bodyMedium)
             }
-            IconButton(onClick = { visible = !visible }) {
-                Icon(
-                    if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = "Show password"
-                )
+            Row {
+                IconButton(onClick = { copyToClipboard("Username", capture.username) }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy username")
+                }
+                IconButton(onClick = { copyToClipboard("Password", capture.password) }) {
+                    Icon(Icons.Default.Password, contentDescription = "Copy password")
+                }
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(
+                        if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = "Show password"
+                    )
+                }
             }
         }
     }
