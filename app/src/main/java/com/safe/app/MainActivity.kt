@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.safe.app.data.Capture
 import com.safe.app.data.Encryption
@@ -75,6 +78,17 @@ fun SafeTheme(content: @Composable () -> Unit) {
 fun SafeApp(repository: SafeRepository) {
     var unlocked by remember { mutableStateOf(!repository.hasPin()) }
     var setupNeeded by remember { mutableStateOf(!repository.hasPin()) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, repository) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && repository.hasPin()) {
+                unlocked = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     if (setupNeeded) {
         SetupScreen(repository) {
@@ -218,6 +232,7 @@ fun MainScreen(repository: SafeRepository) {
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var categoryAction by remember { mutableStateOf<String?>(null) }
     var captureDelete by remember { mutableStateOf<Capture?>(null) }
+    var expandedCategories by remember { mutableStateOf(setOf<String>()) }
     var categoryDialogMode by remember { mutableStateOf("Rename") }
     var categoryName by remember { mutableStateOf("") }
     val categories = captures
@@ -336,33 +351,63 @@ fun MainScreen(repository: SafeRepository) {
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 10.dp)
-                                    .clickable { selectedCategory = category },
+                                    .padding(bottom = 10.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color.White)
                             ) {
-                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
-                                        Icon(Icons.Default.Folder, null, tint = Navy, modifier = Modifier.padding(12.dp))
+                                Column {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                expandedCategories = if (category in expandedCategories) {
+                                                    expandedCategories - category
+                                                } else {
+                                                    expandedCategories + category
+                                                }
+                                            }
+                                            .padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
+                                            Icon(Icons.Default.Folder, null, tint = Navy, modifier = Modifier.padding(12.dp))
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text("${items.size} ${if (items.size == 1) "record" else "records"}", color = Color.Gray)
+                                        }
+                                        IconButton(onClick = {
+                                            categoryAction = category
+                                            categoryDialogMode = "Rename"
+                                            categoryName = category
+                                        }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Rename category")
+                                        }
+                                        IconButton(onClick = {
+                                            categoryAction = category
+                                            categoryDialogMode = "Delete"
+                                            categoryName = category
+                                        }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete category", tint = Color(0xFFB42318))
+                                        }
+                                        Icon(
+                                            if (category in expandedCategories) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (category in expandedCategories) "Collapse" else "Expand"
+                                        )
                                     }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("${items.size} ${if (items.size == 1) "record" else "records"}", color = Color.Gray)
-                                    }
-                                    IconButton(onClick = {
-                                        categoryAction = category
-                                        categoryDialogMode = "Rename"
-                                        categoryName = category
-                                    }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Rename category")
-                                    }
-                                    IconButton(onClick = {
-                                        categoryAction = category
-                                        categoryDialogMode = "Delete"
-                                        categoryName = category
-                                    }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete category")
+                                    if (category in expandedCategories) {
+                                        Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                                            items.forEach { capture ->
+                                                CaptureCard(capture, repository) {
+                                                    editing = capture
+                                                    showEditor = true
+                                                }
+                                            }
+                                            TextButton(onClick = { selectedCategory = category }) {
+                                                Text("Open category")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -684,7 +729,7 @@ fun CaptureEditor(
                     onClick = { deleteRequested = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42318))
-                ) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
+                ) { Icon(Icons.Default.Delete, null, tint = Color(0xFFB42318)); Spacer(Modifier.width(8.dp)); Text("Delete") }
             }
         }
     }
