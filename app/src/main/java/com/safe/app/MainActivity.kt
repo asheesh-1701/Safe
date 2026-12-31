@@ -1,0 +1,526 @@
+package com.safe.app
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.safe.app.data.Capture
+import com.safe.app.data.Encryption
+import com.safe.app.data.SafeRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            SafeTheme {
+                SafeApp(repository = SafeRepository(this))
+            }
+        }
+    }
+}
+
+private val Navy = Color(0xFF102A43)
+private val Sky = Color(0xFF7DD3FC)
+private val Soft = Color(0xFFF5F8FB)
+
+@Composable
+fun SafeTheme(content: @Composable () -> Unit) {
+    val scheme = lightColorScheme(
+        primary = Navy,
+        secondary = Sky,
+        surface = Color.White,
+        background = Soft
+    )
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+@Composable
+fun SafeApp(repository: SafeRepository) {
+    var unlocked by remember { mutableStateOf(!repository.hasPin()) }
+    var setupNeeded by remember { mutableStateOf(!repository.hasPin()) }
+
+    if (setupNeeded) {
+        SetupScreen(repository) {
+            setupNeeded = false
+            unlocked = true
+        }
+    } else if (!unlocked) {
+        UnlockScreen(repository) { unlocked = true }
+    } else {
+        MainScreen(repository)
+    }
+}
+
+@Composable
+fun SetupScreen(repository: SafeRepository, onComplete: () -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var biometric by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B1F33), Navy))).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(shape = CircleShape, color = Sky.copy(alpha = 0.15f), modifier = Modifier.size(88.dp)) {
+            Icon(Icons.Default.Lock, null, tint = Sky, modifier = Modifier.padding(24.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Welcome to Safe", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Create a 4–6 digit PIN", color = Color.White.copy(alpha = 0.75f))
+        Spacer(Modifier.height(32.dp))
+        PinField(pin, "PIN") { pin = it; error = "" }
+        Spacer(Modifier.height(12.dp))
+        PinField(confirm, "Confirm PIN") { confirm = it; error = "" }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Enable fingerprint unlock", color = Color.White, modifier = Modifier.weight(1f))
+            Switch(checked = biometric, onCheckedChange = { biometric = it })
+        }
+        if (error.isNotEmpty()) Text(error, color = Color(0xFFFFB4AB))
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = {
+                if (pin.length !in 4..6) error = "PIN must contain 4–6 digits"
+                else if (pin != confirm) error = "PINs do not match"
+                else {
+                    repository.setPin(pin)
+                    repository.setBiometricEnabled(biometric)
+                    onComplete()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) { Text("Create Safe") }
+    }
+}
+
+@Composable
+fun PinField(value: String, label: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) onValueChange(it) },
+        label = { Text(label) },
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedLabelColor = Sky,
+            unfocusedLabelColor = Color.White.copy(alpha = 0.7f),
+            focusedBorderColor = Sky,
+            unfocusedBorderColor = Color.White.copy(alpha = 0.4f)
+        )
+    )
+}
+
+@Composable
+fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
+    val context = LocalContext.current
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        if (repository.biometricEnabled() && BiometricManager.from(context).canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
+            ) == BiometricManager.BIOMETRIC_SUCCESS
+        ) {
+            val activity = context as FragmentActivity
+            val prompt = BiometricPrompt(
+                activity,
+                ContextCompat.getMainExecutor(context),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        onUnlocked()
+                    }
+                }
+            )
+            prompt.authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Unlock Safe")
+                    .setSubtitle("Use your fingerprint or face")
+                    .setNegativeButtonText("Use PIN")
+                    .build()
+            )
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B1F33), Navy))).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Default.Lock, null, tint = Sky, modifier = Modifier.size(64.dp))
+        Spacer(Modifier.height(20.dp))
+        Text("Unlock Safe", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+        Spacer(Modifier.height(24.dp))
+        PinField(pin, "PIN") { pin = it }
+        if (error.isNotEmpty()) Text(error, color = Color(0xFFFFB4AB))
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = {
+                if (repository.verifyPin(pin)) onUnlocked() else error = "Incorrect PIN"
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp)
+        ) { Text("Unlock") }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(repository: SafeRepository) {
+    val captures by repository.captures().collectAsStateWithLifecycle(initialValue = emptyList())
+    var editing by remember { mutableStateOf<Capture?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val categories = captures
+        .filter {
+            search.isBlank() ||
+                it.name.contains(search, true) ||
+                it.username.contains(search, true) ||
+                it.category.contains(search, true)
+        }
+        .groupBy { it.category.ifBlank { "Uncategorized" } }
+        .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Safe", fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Soft)
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { editing = null; showEditor = true },
+                containerColor = Navy,
+                contentColor = Color.White
+            ) { Icon(Icons.Default.Add, contentDescription = "Add capture") }
+        }
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 96.dp)
+        ) {
+            item {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    placeholder = { Text("Search your vault") },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    singleLine = true
+                )
+            }
+            if (categories.isEmpty()) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 120.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.Shield, null, tint = Sky, modifier = Modifier.size(72.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text("No captures yet", style = MaterialTheme.typography.titleMedium)
+                        Text("Add your first password", color = Color.Gray)
+                    }
+                }
+            } else {
+                categories.forEach { (category, items) ->
+                    item {
+                        Text(
+                            category,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)
+                        )
+                    }
+                    items(items, key = { it.id }) { capture ->
+                        CaptureCard(capture) {
+                            editing = capture
+                            showEditor = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        CaptureEditor(
+            capture = editing,
+            repository = repository,
+            onDismiss = { showEditor = false }
+        )
+    }
+    if (showSettings) {
+        SettingsSheet(repository) { showSettings = false }
+    }
+}
+
+@Composable
+fun CaptureCard(capture: Capture, onClick: () -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Default.Key, null, tint = Navy, modifier = Modifier.padding(12.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(capture.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(capture.username, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                if (visible) Text(capture.password, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = "Show password"
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -> Unit) {
+        var category by remember { mutableStateOf(capture?.category.orEmpty()) }
+        var name by remember { mutableStateOf(capture?.name.orEmpty()) }
+        var username by remember { mutableStateOf(capture?.username.orEmpty()) }
+        var password by remember { mutableStateOf(capture?.password.orEmpty()) }
+        var notes by remember { mutableStateOf(capture?.notes.orEmpty()) }
+        var passwordVisible by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+
+        ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+                Text(
+                    if (capture == null) "New capture" else "Edit capture",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(16.dp))
+                SafeTextField(category, "Category", Icons.Default.Category) { category = it }
+                Spacer(Modifier.height(10.dp))
+                SafeTextField(name, "Name", Icons.Default.Label) { name = it }
+                Spacer(Modifier.height(10.dp))
+                SafeTextField(username, "Username", Icons.Default.Person) { username = it }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    leadingIcon = { Icon(Icons.Default.Lock, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                null
+                            )
+                        }
+                    },
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes") },
+                    leadingIcon = { Icon(Icons.Default.Notes, null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3
+                )
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        if (name.isBlank()) return@Button
+                        scope.launch {
+                            repository.save(
+                                Capture(
+                                    id = capture?.id.orEmpty(),
+                                    category = category.trim(),
+                                    name = name.trim(),
+                                    username = username.trim(),
+                                    password = password,
+                                    notes = notes,
+                                    updatedAt = capture?.updatedAt ?: 0
+                                )
+                            )
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("Save") }
+                if (capture != null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch { repository.delete(capture); onDismiss() }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42318))
+                    ) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun SafeTextField(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onChange: (String) -> Unit) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
+            leadingIcon = { Icon(icon, null) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var exportPassword by remember { mutableStateOf("") }
+        var message by remember { mutableStateOf("") }
+        var biometric by remember { mutableStateOf(repository.biometricEnabled()) }
+
+        val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    try {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalArgumentException("Could not read file")
+                        repository.importEncrypted(bytes, exportPassword)
+                        message = "Vault imported"
+                    } catch (e: Exception) {
+                        message = "Import failed: invalid file or password"
+                    }
+                }
+            }
+        }
+
+        ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+                Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Fingerprint / face unlock", Modifier.weight(1f))
+                    Switch(
+                        checked = biometric,
+                        onCheckedChange = {
+                            biometric = it
+                            repository.setBiometricEnabled(it)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("Portable encrypted backup", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = exportPassword,
+                    onValueChange = { exportPassword = it },
+                    label = { Text("Backup password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            if (exportPassword.length < 8) {
+                                message = "Use a backup password of at least 8 characters"
+                                return@OutlinedButton
+                            }
+                            scope.launch {
+                                try {
+                                    val bytes = withContext(Dispatchers.IO) { repository.exportEncrypted(exportPassword) }
+                                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val file = File(dir, "safe-backup.safe")
+                                    file.writeBytes(bytes)
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/octet-stream"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Export encrypted Safe backup"))
+                                    message = "Encrypted backup ready"
+                                } catch (e: Exception) {
+                                    message = "Export failed"
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Export") }
+                    Button(
+                        onClick = {
+                            if (exportPassword.length < 8) {
+                                message = "Enter the backup password first"
+                            } else {
+                                importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Import") }
+                }
+                if (message.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(message, color = Color.Gray)
+                }
+            }
+        }
+    }
+}
