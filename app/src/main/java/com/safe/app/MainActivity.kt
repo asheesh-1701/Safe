@@ -1,6 +1,5 @@
 package com.safe.app
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -329,197 +328,179 @@ fun CaptureCard(capture: Capture, onClick: () -> Unit) {
             }
         }
     }
+}
 
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -> Unit) {
-        var category by remember { mutableStateOf(capture?.category.orEmpty()) }
-        var name by remember { mutableStateOf(capture?.name.orEmpty()) }
-        var username by remember { mutableStateOf(capture?.username.orEmpty()) }
-        var password by remember { mutableStateOf(capture?.password.orEmpty()) }
-        var notes by remember { mutableStateOf(capture?.notes.orEmpty()) }
-        var passwordVisible by remember { mutableStateOf(false) }
-        val scope = rememberCoroutineScope()
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -> Unit) {
+    var category by remember { mutableStateOf(capture?.category.orEmpty()) }
+    var name by remember { mutableStateOf(capture?.name.orEmpty()) }
+    var username by remember { mutableStateOf(capture?.username.orEmpty()) }
+    var password by remember { mutableStateOf(capture?.password.orEmpty()) }
+    var notes by remember { mutableStateOf(capture?.notes.orEmpty()) }
+    var passwordVisible by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-        ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-                Text(
-                    if (capture == null) "New capture" else "Edit capture",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(16.dp))
-                SafeTextField(category, "Category", Icons.Default.Category) { category = it }
-                Spacer(Modifier.height(10.dp))
-                SafeTextField(name, "Name", Icons.Default.Label) { name = it }
-                Spacer(Modifier.height(10.dp))
-                SafeTextField(username, "Username", Icons.Default.Person) { username = it }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password") },
-                    leadingIcon = { Icon(Icons.Default.Lock, null) },
-                    trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                            Icon(
-                                if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                null
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+            Text(if (capture == null) "New capture" else "Edit capture", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            SafeTextField(category, "Category", Icons.Default.Category) { category = it }
+            Spacer(Modifier.height(10.dp))
+            SafeTextField(name, "Name", Icons.Default.Label) { name = it }
+            Spacer(Modifier.height(10.dp))
+            SafeTextField(username, "Username", Icons.Default.Person) { username = it }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                leadingIcon = { Icon(Icons.Default.Lock, null) },
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                    }
+                },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes") },
+                leadingIcon = { Icon(Icons.Default.Notes, null) },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3
+            )
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = {
+                    if (name.isBlank()) return@Button
+                    scope.launch {
+                        repository.save(
+                            Capture(
+                                id = capture?.id.orEmpty(),
+                                category = category.trim(),
+                                name = name.trim(),
+                                username = username.trim(),
+                                password = password,
+                                notes = notes,
+                                updatedAt = capture?.updatedAt ?: 0
                             )
+                        )
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) { Text("Save") }
+            if (capture != null) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { scope.launch { repository.delete(capture); onDismiss() } },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42318))
+                ) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
+            }
+        }
+    }
+}
+
+@Composable
+fun SafeTextField(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        leadingIcon = { Icon(icon, null) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportPassword by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var biometric by remember { mutableStateOf(repository.biometricEnabled()) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalArgumentException("Could not read file")
+                    repository.importEncrypted(bytes, exportPassword)
+                    message = "Vault imported"
+                } catch (e: Exception) {
+                    message = "Import failed: invalid file or password"
+                }
+            }
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Fingerprint / face unlock", Modifier.weight(1f))
+                Switch(checked = biometric, onCheckedChange = { biometric = it; repository.setBiometricEnabled(it) })
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Portable encrypted backup", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = exportPassword,
+                onValueChange = { exportPassword = it },
+                label = { Text("Backup password") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (exportPassword.length < 8) {
+                            message = "Use a backup password of at least 8 characters"
+                            return@OutlinedButton
+                        }
+                        scope.launch {
+                            try {
+                                val bytes = withContext(Dispatchers.IO) { repository.exportEncrypted(exportPassword) }
+                                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                val file = File(dir, "safe-backup.safe")
+                                file.writeBytes(bytes)
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/octet-stream"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(share, "Export encrypted Safe backup"))
+                                message = "Encrypted backup ready"
+                            } catch (e: Exception) {
+                                message = "Export failed"
+                            }
                         }
                     },
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    leadingIcon = { Icon(Icons.Default.Notes, null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
-                )
-                Spacer(Modifier.height(18.dp))
+                    modifier = Modifier.weight(1f)
+                ) { Text("Export") }
                 Button(
                     onClick = {
-                        if (name.isBlank()) return@Button
-                        scope.launch {
-                            repository.save(
-                                Capture(
-                                    id = capture?.id.orEmpty(),
-                                    category = category.trim(),
-                                    name = name.trim(),
-                                    username = username.trim(),
-                                    password = password,
-                                    notes = notes,
-                                    updatedAt = capture?.updatedAt ?: 0
-                                )
-                            )
-                            onDismiss()
-                        }
+                        if (exportPassword.length < 8) message = "Enter the backup password first"
+                        else importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
                     },
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) { Text("Save") }
-                if (capture != null) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch { repository.delete(capture); onDismiss() }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42318))
-                    ) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
-                }
+                    modifier = Modifier.weight(1f)
+                ) { Text("Import") }
             }
-        }
-    }
-
-    @Composable
-    fun SafeTextField(value: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onChange: (String) -> Unit) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            label = { Text(label) },
-            leadingIcon = { Icon(icon, null) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-    }
-
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
-        val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        var exportPassword by remember { mutableStateOf("") }
-        var message by remember { mutableStateOf("") }
-        var biometric by remember { mutableStateOf(repository.biometricEnabled()) }
-
-        val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                scope.launch {
-                    try {
-                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw IllegalArgumentException("Could not read file")
-                        repository.importEncrypted(bytes, exportPassword)
-                        message = "Vault imported"
-                    } catch (e: Exception) {
-                        message = "Import failed: invalid file or password"
-                    }
-                }
-            }
-        }
-
-        ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Fingerprint / face unlock", Modifier.weight(1f))
-                    Switch(
-                        checked = biometric,
-                        onCheckedChange = {
-                            biometric = it
-                            repository.setBiometricEnabled(it)
-                        }
-                    )
-                }
-                Spacer(Modifier.height(18.dp))
-                Text("Portable encrypted backup", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = exportPassword,
-                    onValueChange = { exportPassword = it },
-                    label = { Text("Backup password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (message.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            if (exportPassword.length < 8) {
-                                message = "Use a backup password of at least 8 characters"
-                                return@OutlinedButton
-                            }
-                            scope.launch {
-                                try {
-                                    val bytes = withContext(Dispatchers.IO) { repository.exportEncrypted(exportPassword) }
-                                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                    val file = File(dir, "safe-backup.safe")
-                                    file.writeBytes(bytes)
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/octet-stream"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, "Export encrypted Safe backup"))
-                                    message = "Encrypted backup ready"
-                                } catch (e: Exception) {
-                                    message = "Export failed"
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Export") }
-                    Button(
-                        onClick = {
-                            if (exportPassword.length < 8) {
-                                message = "Enter the backup password first"
-                            } else {
-                                importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Import") }
-                }
-                if (message.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(message, color = Color.Gray)
-                }
+                Text(message, color = Color.Gray)
             }
         }
     }
