@@ -32,10 +32,11 @@ class SafeRepository(context: Context) {
 
     suspend fun save(capture: Capture) {
         val now = System.currentTimeMillis()
-        val payload = capture.copy(updatedAt = now)
+        val id = capture.id.ifBlank { Encryption.newId() }
+        val payload = capture.copy(id = id, updatedAt = now)
         dao.upsert(
             CaptureEntity(
-                id = capture.id.ifBlank { Encryption.newId() },
+                id = id,
                 encryptedPayload = encryption.encrypt(gson.toJson(payload)),
                 updatedAt = now
             )
