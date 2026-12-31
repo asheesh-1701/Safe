@@ -217,6 +217,7 @@ fun MainScreen(repository: SafeRepository) {
     var viewMode by remember { mutableStateOf("Categories") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var categoryAction by remember { mutableStateOf<String?>(null) }
+    var captureDelete by remember { mutableStateOf<Capture?>(null) }
     var categoryDialogMode by remember { mutableStateOf("Rename") }
     var categoryName by remember { mutableStateOf("") }
     val categories = captures
@@ -227,7 +228,15 @@ fun MainScreen(repository: SafeRepository) {
                 it.category.contains(search, true)
         }
         .groupBy { it.category.ifBlank { "Uncategorized" } }
-        .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        .let { grouped ->
+            buildMap {
+                grouped["Uncategorized"]?.let { put("Uncategorized", it) }
+                grouped.entries
+                    .filter { it.key != "Uncategorized" }
+                    .sortedBy { it.key.lowercase() }
+                    .forEach { put(it.key, it.value) }
+            }
+        }
     val categoryNames = categories.keys.toList()
 
     Scaffold(
@@ -303,7 +312,7 @@ fun MainScreen(repository: SafeRepository) {
                     }
                 } else {
                     items(selectedItems, key = { it.id }) { capture ->
-                        CaptureCard(capture) {
+                        CaptureCard(capture, repository) {
                             editing = capture
                             showEditor = true
                         }
@@ -383,7 +392,7 @@ fun MainScreen(repository: SafeRepository) {
                         )
                     }
                     items(items, key = { it.id }) { capture ->
-                        CaptureCard(capture) {
+                        CaptureCard(capture, repository) {
                             editing = capture
                             showEditor = true
                         }
@@ -445,14 +454,10 @@ fun MainScreen(repository: SafeRepository) {
 }
 
 @Composable
-fun CaptureCard(capture: Capture, onClick: () -> Unit) {
+fun CaptureCard(capture: Capture, repository: SafeRepository, onClick: () -> Unit) {
     var visible by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    fun copyToClipboard(label: String, value: String) {
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
-    }
+    var deleteRequested by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Card(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable(onClick = onClick),
@@ -471,20 +476,36 @@ fun CaptureCard(capture: Capture, onClick: () -> Unit) {
                 if (visible) Text(capture.password, style = MaterialTheme.typography.bodyMedium)
             }
             Row {
-                IconButton(onClick = { copyToClipboard("Username", capture.username) }) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy username")
-                }
-                IconButton(onClick = { copyToClipboard("Password", capture.password) }) {
-                    Icon(Icons.Default.Password, contentDescription = "Copy password")
-                }
                 IconButton(onClick = { visible = !visible }) {
                     Icon(
                         if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                         contentDescription = "Show password"
                     )
                 }
+                IconButton(onClick = { deleteRequested = true }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete record", tint = Color(0xFFB42318))
+                }
             }
         }
+    }
+
+    if (deleteRequested) {
+        AlertDialog(
+            onDismissRequest = { deleteRequested = false },
+            title = { Text("Delete record") },
+            text = { Text("Are you sure you want to delete \"${capture.name}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        repository.delete(capture)
+                        deleteRequested = false
+                    }
+                }) { Text("Delete", color = Color(0xFFB42318)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteRequested = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -506,8 +527,18 @@ fun CaptureEditor(
     var categoryExpanded by remember { mutableStateOf(false) }
     var creatingCategory by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf("") }
+    var deleteRequested by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val categoryOptions = (categories + "Uncategorized").distinct().filter { it.isNotBlank() }.sorted()
+    val context = LocalContext.current
+    val categoryOptions = categories
+        .filter { it != "Uncategorized" }
+        .distinct()
+        .sortedBy { it.lowercase() }
+    fun copyToClipboard(label: String, value: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
@@ -530,17 +561,6 @@ fun CaptureEditor(
                     expanded = categoryExpanded,
                     onDismissRequest = { categoryExpanded = false }
                 ) {
-                    categoryOptions.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            onClick = {
-                                category = if (option == "Uncategorized") "" else option
-                                creatingCategory = false
-                                newCategory = ""
-                                categoryExpanded = false
-                            }
-                        )
-                    }
                     DropdownMenuItem(
                         text = { Text("Create new category") },
                         onClick = {
@@ -548,6 +568,26 @@ fun CaptureEditor(
                             categoryExpanded = false
                         }
                     )
+                    DropdownMenuItem(
+                        text = { Text("Uncategorized") },
+                        onClick = {
+                            category = ""
+                            creatingCategory = false
+                            newCategory = ""
+                            categoryExpanded = false
+                        }
+                    )
+                    categoryOptions.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option) },
+                            onClick = {
+                                category = option
+                                creatingCategory = false
+                                newCategory = ""
+                                categoryExpanded = false
+                            }
+                        )
+                    }
                 }
             }
             if (creatingCategory) {
@@ -559,7 +599,19 @@ fun CaptureEditor(
             Spacer(Modifier.height(10.dp))
             SafeTextField(name, "Name", Icons.Default.Label) { name = it }
             Spacer(Modifier.height(10.dp))
-            SafeTextField(username, "Username", Icons.Default.Person) { username = it }
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Username") },
+                leadingIcon = { Icon(Icons.Default.Person, null) },
+                trailingIcon = {
+                    IconButton(onClick = { copyToClipboard("Username", username) }) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy username")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = password,
@@ -567,8 +619,13 @@ fun CaptureEditor(
                 label = { Text("Password") },
                 leadingIcon = { Icon(Icons.Default.Lock, null) },
                 trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                        Icon(if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                    Row {
+                        IconButton(onClick = { copyToClipboard("Password", password) }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy password")
+                        }
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                        }
                     }
                 },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -624,12 +681,32 @@ fun CaptureEditor(
             if (capture != null) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
-                    onClick = { scope.launch { repository.delete(capture); onDismiss() } },
+                    onClick = { deleteRequested = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42318))
                 ) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("Delete") }
             }
         }
+    }
+
+    if (deleteRequested && capture != null) {
+        AlertDialog(
+            onDismissRequest = { deleteRequested = false },
+            title = { Text("Delete record") },
+            text = { Text("Are you sure you want to delete \"${capture.name}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        repository.delete(capture)
+                        deleteRequested = false
+                        onDismiss()
+                    }
+                }) { Text("Delete", color = Color(0xFFB42318)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteRequested = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
