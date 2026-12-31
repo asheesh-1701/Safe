@@ -214,6 +214,11 @@ fun MainScreen(repository: SafeRepository) {
     var showEditor by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
+    var viewMode by remember { mutableStateOf("Categories") }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var categoryAction by remember { mutableStateOf<String?>(null) }
+    var categoryDialogMode by remember { mutableStateOf("Rename") }
+    var categoryName by remember { mutableStateOf("") }
     val categories = captures
         .filter {
             search.isBlank() ||
@@ -223,11 +228,24 @@ fun MainScreen(repository: SafeRepository) {
         }
         .groupBy { it.category.ifBlank { "Uncategorized" } }
         .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    val categoryNames = categories.keys.toList()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Safe", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        selectedCategory ?: "Safe",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    if (selectedCategory != null) {
+                        IconButton(onClick = { selectedCategory = null }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
@@ -259,7 +277,90 @@ fun MainScreen(repository: SafeRepository) {
                     singleLine = true
                 )
             }
-            if (categories.isEmpty()) {
+            if (selectedCategory == null) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Categories", "All records").forEach { mode ->
+                            FilterChip(
+                                selected = viewMode == mode,
+                                onClick = { viewMode = mode },
+                                label = { Text(mode) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedCategory != null) {
+                val selectedItems = categories[selectedCategory].orEmpty()
+                if (selectedItems.isEmpty()) {
+                    item {
+                        Text("No records in this category", color = Color.Gray, modifier = Modifier.padding(top = 40.dp))
+                    }
+                } else {
+                    items(selectedItems, key = { it.id }) { capture ->
+                        CaptureCard(capture) {
+                            editing = capture
+                            showEditor = true
+                        }
+                    }
+                }
+            } else if (viewMode == "Categories") {
+                if (categories.isEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(top = 120.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Icons.Default.Folder, null, tint = Sky, modifier = Modifier.size(72.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text("No categories yet", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                } else {
+                    categories.forEach { (category, items) ->
+                        item {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp)
+                                    .clickable { selectedCategory = category },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White)
+                            ) {
+                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Default.Folder, null, tint = Navy, modifier = Modifier.padding(12.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("${items.size} ${if (items.size == 1) "record" else "records"}", color = Color.Gray)
+                                    }
+                                    IconButton(onClick = {
+                                        categoryAction = category
+                                        categoryDialogMode = "Rename"
+                                        categoryName = category
+                                    }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Rename category")
+                                    }
+                                    IconButton(onClick = {
+                                        categoryAction = category
+                                        categoryDialogMode = "Delete"
+                                        categoryName = category
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete category")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (categories.isEmpty()) {
                 item {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 120.dp),
@@ -296,7 +397,46 @@ fun MainScreen(repository: SafeRepository) {
         CaptureEditor(
             capture = editing,
             repository = repository,
+            categories = categoryNames,
             onDismiss = { showEditor = false }
+        )
+    }
+    if (categoryAction != null) {
+        val scope = rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { categoryAction = null },
+            title = { Text(if (categoryDialogMode == "Rename") "Rename category" else "Delete category") },
+            text = {
+                if (categoryDialogMode == "Rename") {
+                    OutlinedTextField(
+                        value = categoryName,
+                        onValueChange = { categoryName = it },
+                        label = { Text("Category name") },
+                        singleLine = true
+                    )
+                } else {
+                    Text("Records will be kept and moved to Uncategorized.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val oldCategory = categoryAction ?: return@TextButton
+                    scope.launch {
+                        if (categoryDialogMode == "Rename" && categoryName.trim().isNotEmpty()) {
+                            repository.renameCategory(oldCategory, categoryName.trim())
+                        } else if (categoryDialogMode == "Delete") {
+                            repository.deleteCategory(oldCategory)
+                        }
+                        if (selectedCategory == oldCategory) selectedCategory = null
+                        categoryAction = null
+                    }
+                }) {
+                    Text(if (categoryDialogMode == "Rename") "Save" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { categoryAction = null }) { Text("Cancel") }
+            }
         )
     }
     if (showSettings) {
@@ -350,7 +490,12 @@ fun CaptureCard(capture: Capture, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -> Unit) {
+fun CaptureEditor(
+    capture: Capture?,
+    repository: SafeRepository,
+    categories: List<String>,
+    onDismiss: () -> Unit
+) {
     var category by remember { mutableStateOf(capture?.category.orEmpty()) }
     var name by remember { mutableStateOf(capture?.name.orEmpty()) }
     var username by remember { mutableStateOf(capture?.username.orEmpty()) }
@@ -358,13 +503,42 @@ fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -
     var notes by remember { mutableStateOf(capture?.notes.orEmpty()) }
     var passwordVisible by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf("") }
+    var categoryExpanded by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val categoryOptions = (categories + "Uncategorized").distinct().filter { it.isNotBlank() }.sorted()
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
             Text(if (capture == null) "New capture" else "Edit capture", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(16.dp))
-            SafeTextField(category, "Category", Icons.Default.Category) { category = it }
+            ExposedDropdownMenuBox(
+                expanded = categoryExpanded,
+                onExpandedChange = { categoryExpanded = it }
+            ) {
+                OutlinedTextField(
+                    value = category.ifBlank { "Uncategorized" },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Category") },
+                    leadingIcon = { Icon(Icons.Default.Category, null) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = categoryExpanded,
+                    onDismissRequest = { categoryExpanded = false }
+                ) {
+                    categoryOptions.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option) },
+                            onClick = {
+                                category = if (option == "Uncategorized") "" else option
+                                categoryExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
             SafeTextField(name, "Name", Icons.Default.Label) { name = it }
             Spacer(Modifier.height(10.dp))

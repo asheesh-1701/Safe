@@ -47,6 +47,24 @@ class SafeRepository(context: Context) {
         dao.getAll().firstOrNull { it.id == capture.id }?.let { dao.delete(it) }
     }
 
+    suspend fun renameCategory(oldName: String, newName: String) {
+        val captures = dao.getAll().map { entity ->
+            gson.fromJson(encryption.decrypt(entity.encryptedPayload), Capture::class.java)
+        }
+        captures
+            .filter { it.category.ifBlank { "Uncategorized" } == oldName }
+            .forEach { save(it.copy(category = newName.trim())) }
+    }
+
+    suspend fun deleteCategory(categoryName: String) {
+        val captures = dao.getAll().map { entity ->
+            gson.fromJson(encryption.decrypt(entity.encryptedPayload), Capture::class.java)
+        }
+        captures
+            .filter { it.category.ifBlank { "Uncategorized" } == categoryName }
+            .forEach { save(it.copy(category = "")) }
+    }
+
     suspend fun replaceAll(captures: List<Capture>) {
         dao.deleteAll()
         captures.forEach { save(it) }
