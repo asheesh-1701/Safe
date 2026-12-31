@@ -504,6 +504,8 @@ fun CaptureEditor(
     var passwordVisible by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf("") }
     var categoryExpanded by remember { mutableStateOf(false) }
+    var creatingCategory by remember { mutableStateOf(false) }
+    var newCategory by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val categoryOptions = (categories + "Uncategorized").distinct().filter { it.isNotBlank() }.sorted()
 
@@ -516,7 +518,7 @@ fun CaptureEditor(
                 onExpandedChange = { categoryExpanded = it }
             ) {
                 OutlinedTextField(
-                    value = category.ifBlank { "Uncategorized" },
+                    value = if (creatingCategory) "Create new category" else category.ifBlank { "Uncategorized" },
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Category") },
@@ -533,10 +535,25 @@ fun CaptureEditor(
                             text = { Text(option) },
                             onClick = {
                                 category = if (option == "Uncategorized") "" else option
+                                creatingCategory = false
+                                newCategory = ""
                                 categoryExpanded = false
                             }
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("Create new category") },
+                        onClick = {
+                            creatingCategory = true
+                            categoryExpanded = false
+                        }
+                    )
+                }
+            }
+            if (creatingCategory) {
+                Spacer(Modifier.height(10.dp))
+                SafeTextField(newCategory, "New category name", Icons.Default.Category) {
+                    newCategory = it
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -576,10 +593,15 @@ fun CaptureEditor(
                     }
                     scope.launch {
                         try {
+                            val finalCategory = if (creatingCategory) {
+                                newCategory.trim()
+                            } else {
+                                category.trim()
+                            }
                             repository.save(
                                 Capture(
                                     id = capture?.id.orEmpty(),
-                                    category = category.trim(),
+                                    category = finalCategory,
                                     name = name.trim(),
                                     username = username.trim(),
                                     password = password,
