@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -173,19 +174,28 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
     val context = LocalContext.current
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var biometricAttempted by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (repository.biometricEnabled() && BiometricManager.from(context).canAuthenticate(
+    fun launchBiometric() {
+        if (!repository.biometricEnabled()) return
+        if (BiometricManager.from(context).canAuthenticate(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG
-            ) == BiometricManager.BIOMETRIC_SUCCESS
+            ) != BiometricManager.BIOMETRIC_SUCCESS
         ) {
-            val activity = context as FragmentActivity
+            error = "Biometric unlock is unavailable"
+            return
+        }
+        val activity = context as? FragmentActivity
+        if (activity != null) {
             val prompt = BiometricPrompt(
                 activity,
                 ContextCompat.getMainExecutor(context),
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                         onUnlocked()
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        error = "Use PIN"
                     }
                 }
             )
@@ -196,6 +206,13 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
                     .setNegativeButtonText("Use PIN")
                     .build()
             )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!biometricAttempted) {
+            biometricAttempted = true
+            launchBiometric()
         }
     }
 
@@ -211,6 +228,18 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
         PinField(pin, "PIN") { pin = it }
         if (error.isNotEmpty()) Text(error, color = Color(0xFFFFB4AB))
         Spacer(Modifier.height(20.dp))
+        if (repository.biometricEnabled()) {
+            OutlinedButton(
+                onClick = { launchBiometric() },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+            ) {
+                Icon(Icons.Default.Fingerprint, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Use biometrics")
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         Button(
             onClick = {
                 if (repository.verifyPin(pin)) onUnlocked() else error = "Incorrect PIN"
@@ -253,6 +282,15 @@ fun MainScreen(repository: SafeRepository) {
             }
         }
     val categoryNames = categories.keys.toList()
+
+    BackHandler(enabled = selectedCategory != null || showEditor || showSettings || categoryAction != null) {
+        when {
+            categoryAction != null -> categoryAction = null
+            showEditor -> showEditor = false
+            showSettings -> showSettings = false
+            selectedCategory != null -> selectedCategory = null
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -351,63 +389,33 @@ fun MainScreen(repository: SafeRepository) {
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
+                                    .padding(bottom = 10.dp)
+                                    .clickable { selectedCategory = category },
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color.White)
                             ) {
-                                Column {
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                expandedCategories = if (category in expandedCategories) {
-                                                    expandedCategories - category
-                                                } else {
-                                                    expandedCategories + category
-                                                }
-                                            }
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
-                                            Icon(Icons.Default.Folder, null, tint = Navy, modifier = Modifier.padding(12.dp))
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Text("${items.size} ${if (items.size == 1) "record" else "records"}", color = Color.Gray)
-                                        }
-                                        IconButton(onClick = {
-                                            categoryAction = category
-                                            categoryDialogMode = "Rename"
-                                            categoryName = category
-                                        }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Rename category")
-                                        }
-                                        IconButton(onClick = {
-                                            categoryAction = category
-                                            categoryDialogMode = "Delete"
-                                            categoryName = category
-                                        }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete category", tint = Color(0xFFB42318))
-                                        }
-                                        Icon(
-                                            if (category in expandedCategories) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = if (category in expandedCategories) "Collapse" else "Expand"
-                                        )
+                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Default.Folder, null, tint = Navy, modifier = Modifier.padding(12.dp))
                                     }
-                                    if (category in expandedCategories) {
-                                        Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
-                                            items.forEach { capture ->
-                                                CaptureCard(capture, repository) {
-                                                    editing = capture
-                                                    showEditor = true
-                                                }
-                                            }
-                                            TextButton(onClick = { selectedCategory = category }) {
-                                                Text("Open category")
-                                            }
-                                        }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("${items.size} ${if (items.size == 1) "record" else "records"}", color = Color.Gray)
+                                    }
+                                    IconButton(onClick = {
+                                        categoryAction = category
+                                        categoryDialogMode = "Rename"
+                                        categoryName = category
+                                    }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Rename category")
+                                    }
+                                    IconButton(onClick = {
+                                        categoryAction = category
+                                        categoryDialogMode = "Delete"
+                                        categoryName = category
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete category", tint = Color(0xFFB42318))
                                     }
                                 }
                             }
@@ -429,17 +437,37 @@ fun MainScreen(repository: SafeRepository) {
             } else {
                 categories.forEach { (category, items) ->
                     item {
-                        Text(
-                            category,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)
-                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    expandedCategories = if (category in expandedCategories) {
+                                        expandedCategories - category
+                                    } else {
+                                        expandedCategories + category
+                                    }
+                                }
+                                .padding(top = 18.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                category,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (category in expandedCategories) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (category in expandedCategories) "Collapse" else "Expand"
+                            )
+                        }
                     }
-                    items(items, key = { it.id }) { capture ->
-                        CaptureCard(capture, repository) {
-                            editing = capture
-                            showEditor = true
+                    if (category in expandedCategories) {
+                        items(items, key = { it.id }) { capture ->
+                            CaptureCard(capture, repository) {
+                                editing = capture
+                                showEditor = true
+                            }
                         }
                     }
                 }
@@ -584,6 +612,8 @@ fun CaptureEditor(
         clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
         Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
     }
+
+    BackHandler { onDismiss() }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
@@ -775,6 +805,8 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
     var exportPassword by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var biometric by remember { mutableStateOf(repository.biometricEnabled()) }
+
+    BackHandler { onDismiss() }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
