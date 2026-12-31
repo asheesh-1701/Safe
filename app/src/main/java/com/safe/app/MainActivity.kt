@@ -357,6 +357,7 @@ fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -
     var password by remember { mutableStateOf(capture?.password.orEmpty()) }
     var notes by remember { mutableStateOf(capture?.notes.orEmpty()) }
     var passwordVisible by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -395,24 +396,35 @@ fun CaptureEditor(capture: Capture?, repository: SafeRepository, onDismiss: () -
             Spacer(Modifier.height(18.dp))
             Button(
                 onClick = {
-                    if (name.isBlank()) return@Button
+                    if (name.isBlank()) {
+                        saveError = "Name is required"
+                        return@Button
+                    }
                     scope.launch {
-                        repository.save(
-                            Capture(
-                                id = capture?.id.orEmpty(),
-                                category = category.trim(),
-                                name = name.trim(),
-                                username = username.trim(),
-                                password = password,
-                                notes = notes,
-                                updatedAt = capture?.updatedAt ?: 0
+                        try {
+                            repository.save(
+                                Capture(
+                                    id = capture?.id.orEmpty(),
+                                    category = category.trim(),
+                                    name = name.trim(),
+                                    username = username.trim(),
+                                    password = password,
+                                    notes = notes,
+                                    updatedAt = capture?.updatedAt ?: 0
+                                )
                             )
-                        )
-                        onDismiss()
+                            onDismiss()
+                        } catch (e: Exception) {
+                            saveError = "Could not save capture"
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             ) { Text("Save") }
+            if (saveError.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(saveError, color = Color(0xFFB42318))
+            }
             if (capture != null) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(

@@ -23,6 +23,7 @@ class Encryption {
             KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(false)
                 .setKeySize(256)
                 .build()
         )
@@ -48,7 +49,7 @@ class Encryption {
     }
 
     companion object {
-        private const val KEY_ALIAS = "safe-local-master-key"
+        private const val KEY_ALIAS = "safe-local-master-key-v2"
         fun newId(): String = UUID.randomUUID().toString()
     }
 }
