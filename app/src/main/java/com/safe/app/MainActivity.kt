@@ -63,15 +63,8 @@ import java.io.File
 class MainActivity : FragmentActivity() {
     private var initialCaptureState by mutableStateOf<Capture?>(null)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    private fun captureFromIntent(intent: Intent): Capture? =
         if (
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
-            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
-        }
-        initialCaptureState = if (
             intent.hasExtra("safe_autofill_name") &&
             intent.hasExtra("safe_autofill_username") &&
             intent.hasExtra("safe_autofill_password")
@@ -86,6 +79,31 @@ class MainActivity : FragmentActivity() {
                 updatedAt = 0
             )
         } else null
+
+    private fun consumePendingCapture(): Capture? {
+        val prefs = getSharedPreferences("safe_pending_autofill", MODE_PRIVATE)
+        val capture = Capture(
+            id = "",
+            category = prefs.getString("category", "").orEmpty(),
+            name = prefs.getString("name", "").orEmpty(),
+            username = prefs.getString("username", "").orEmpty(),
+            password = prefs.getString("password", "").orEmpty(),
+            notes = "Captured from Android Autofill",
+            updatedAt = 0
+        )
+        prefs.edit().clear().apply()
+        return if (capture.name.isNotBlank() || capture.username.isNotBlank()) capture else null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
+        initialCaptureState = captureFromIntent(intent) ?: consumePendingCapture()
         setContent {
             SafeTheme {
                 SafeApp(repository = SafeRepository(this), initialCapture = initialCaptureState)
@@ -96,21 +114,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (
-            intent.hasExtra("safe_autofill_name") &&
-            intent.hasExtra("safe_autofill_username") &&
-            intent.hasExtra("safe_autofill_password")
-        ) {
-            initialCaptureState = Capture(
-                id = "",
-                category = intent.getStringExtra("safe_autofill_category").orEmpty(),
-                name = intent.getStringExtra("safe_autofill_name").orEmpty(),
-                username = intent.getStringExtra("safe_autofill_username").orEmpty(),
-                password = intent.getStringExtra("safe_autofill_password").orEmpty(),
-                notes = "Captured from Android Autofill",
-                updatedAt = 0
-            )
-        }
+        initialCaptureState = captureFromIntent(intent)
     }
 }
 
@@ -1022,7 +1026,12 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
                             val pendingIntent = PendingIntent.getActivity(
                                 context,
                                 9001,
-                                Intent(context, MainActivity::class.java),
+                                Intent(context, MainActivity::class.java).apply {
+                                    putExtra("safe_autofill_category", "Example")
+                                    putExtra("safe_autofill_name", "Example Login")
+                                    putExtra("safe_autofill_username", "demo@example.com")
+                                    putExtra("safe_autofill_password", "ExamplePassword123")
+                                },
                                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                             )
                             val notification = android.app.Notification.Builder(context, channelId)

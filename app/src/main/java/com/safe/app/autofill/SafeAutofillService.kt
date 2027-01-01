@@ -249,6 +249,12 @@ class SafeAutofillService : AutofillService() {
         } catch (_: Exception) {
             packageName
         }
+        getSharedPreferences("safe_pending_autofill", Context.MODE_PRIVATE).edit()
+            .putString("category", appName)
+            .putString("name", appName)
+            .putString("username", username)
+            .putString("password", password)
+            .apply()
 
         val channelId = "safe-save-login"
         val notificationManager = getSystemService(NotificationManager::class.java)
