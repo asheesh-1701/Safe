@@ -10,6 +10,7 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
+import android.service.autofill.SaveInfo
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
@@ -61,6 +62,13 @@ class SafeAutofillService : AutofillService() {
             }
 
             if (cancellationSignal.isCanceled) return@launch
+            if (usernameFields.isNotEmpty() && passwordFields.isNotEmpty()) {
+                val saveInfo = SaveInfo.Builder(
+                    SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
+                    (usernameFields + passwordFields).toTypedArray()
+                ).setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE).build()
+                responseBuilder.setSaveInfo(saveInfo)
+            }
             callback.onSuccess(responseBuilder.build())
         }
     }
