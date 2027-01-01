@@ -26,93 +26,106 @@ class SafeAutofillService : AutofillService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
-        val structure = request.fillContexts.lastOrNull()?.structure
-        if (structure == null) {
-            callback.onSuccess(null)
-            return
-        }
+        try {
+            val structure = request.fillContexts.lastOrNull()?.structure
+            if (structure == null) {
+                callback.onSuccess(null)
+                return
+            }
 
-        val usernameFields = mutableListOf<AutofillId>()
-        val passwordFields = mutableListOf<AutofillId>()
-        collectFields(structure, usernameFields, passwordFields)
-        if (usernameFields.isEmpty() && passwordFields.isEmpty()) {
-            callback.onSuccess(null)
-            return
-        }
+            val usernameFields = mutableListOf<AutofillId>()
+            val passwordFields = mutableListOf<AutofillId>()
+            collectFields(structure, usernameFields, passwordFields)
+            if (usernameFields.isEmpty() && passwordFields.isEmpty()) {
+                callback.onSuccess(null)
+                return
+            }
 
-        val packageName = structure.activityComponent?.packageName
-            ?: packageName
-        scope.launch {
-            val captures = SafeRepository(applicationContext).getCaptures()
-                .filter { capture ->
-                    capture.category.equals(packageName, ignoreCase = true) ||
-                        capture.name.contains(packageName, ignoreCase = true)
+            val targetPackage = structure.activityComponent?.packageName ?: ""
+            scope.launch {
+                try {
+                    val repository = SafeRepository(applicationContext)
+                    val allCaptures = repository.getCaptures()
+                    val captures = allCaptures
+                        .filter { capture ->
+                            capture.category.contains(targetPackage, ignoreCase = true) ||
+                                capture.name.contains(targetPackage, ignoreCase = true)
+                        }
+                        .ifEmpty { allCaptures }
+
+                    val responseBuilder = FillResponse.Builder()
+                    captures.take(20).forEach { capture ->
+                        val presentation = RemoteViews(applicationContext.packageName, R.layout.autofill_dataset)
+                        presentation.setTextViewText(R.id.autofill_name, capture.name)
+                        presentation.setTextViewText(R.id.autofill_username, capture.username)
+                        val dataset = Dataset.Builder(presentation)
+                        usernameFields.forEach { dataset.setValue(it, AutofillValue.forText(capture.username)) }
+                        passwordFields.forEach { dataset.setValue(it, AutofillValue.forText(capture.password)) }
+                        responseBuilder.addDataset(dataset.build())
+                    }
+
+                    if (cancellationSignal.isCanceled) return@launch
+                    if (usernameFields.isNotEmpty() && passwordFields.isNotEmpty()) {
+                        val saveInfo = SaveInfo.Builder(
+                            SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
+                            (usernameFields + passwordFields).toTypedArray()
+                        ).build()
+                        responseBuilder.setSaveInfo(saveInfo)
+                    }
+                    callback.onSuccess(responseBuilder.build())
+                } catch (_: Exception) {
+                    callback.onSuccess(null)
                 }
-                .ifEmpty { SafeRepository(applicationContext).getCaptures() }
-
-            val responseBuilder = FillResponse.Builder()
-            captures.take(20).forEach { capture ->
-                val presentation = RemoteViews(packageName, R.layout.autofill_dataset)
-                presentation.setTextViewText(R.id.autofill_name, capture.name)
-                presentation.setTextViewText(R.id.autofill_username, capture.username)
-                val dataset = Dataset.Builder(presentation)
-                usernameFields.forEach { dataset.setValue(it, AutofillValue.forText(capture.username)) }
-                passwordFields.forEach { dataset.setValue(it, AutofillValue.forText(capture.password)) }
-                responseBuilder.addDataset(dataset.build())
             }
-
-            if (cancellationSignal.isCanceled) return@launch
-            if (usernameFields.isNotEmpty() && passwordFields.isNotEmpty()) {
-                val saveInfo = SaveInfo.Builder(
-                    SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
-                    (usernameFields + passwordFields).toTypedArray()
-                ).setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE).build()
-                responseBuilder.setSaveInfo(saveInfo)
-            }
-            callback.onSuccess(responseBuilder.build())
+        } catch (_: Exception) {
+            callback.onSuccess(null)
         }
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        val structure = request.fillContexts.lastOrNull()?.structure
-        if (structure == null) {
-            callback.onSuccess()
-            return
-        }
+        try {
+            val structure = request.fillContexts.lastOrNull()?.structure
+            if (structure == null) {
+                callback.onSuccess()
+                return
+            }
 
-        val usernameFields = mutableListOf<AutofillId>()
-        val passwordFields = mutableListOf<AutofillId>()
-        collectFields(structure, usernameFields, passwordFields)
-        var username = ""
-        var password = ""
-        collectValues(structure, usernameFields, passwordFields).also {
-            username = it.first
-            password = it.second
-        }
+            val usernameFields = mutableListOf<AutofillId>()
+            val passwordFields = mutableListOf<AutofillId>()
+            collectFields(structure, usernameFields, passwordFields)
+            val values = collectValues(structure, usernameFields, passwordFields)
+            val username = values.first
+            val password = values.second
 
-        if (username.isBlank() && password.isBlank()) {
-            callback.onSuccess()
-            return
-        }
+            if (username.isBlank() && password.isBlank()) {
+                callback.onSuccess()
+                return
+            }
 
-        val appPackage = structure.activityComponent?.packageName ?: packageName
-        val appName = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(appPackage, 0)).toString()
+            val appPackage = structure.activityComponent?.packageName ?: packageName
+            val appName = try {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(appPackage, 0)).toString()
+            } catch (_: Exception) {
+                appPackage
+            }
+            scope.launch {
+                try {
+                    SafeRepository(applicationContext).save(
+                        Capture(
+                            id = "",
+                            category = appName,
+                            name = appName,
+                            username = username,
+                            password = password,
+                            notes = "Captured by Android Autofill",
+                            updatedAt = 0
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+                callback.onSuccess()
+            }
         } catch (_: Exception) {
-            appPackage
-        }
-        scope.launch {
-            SafeRepository(applicationContext).save(
-                Capture(
-                    id = "",
-                    category = appName,
-                    name = appName,
-                    username = username,
-                    password = password,
-                    notes = "Captured by Android Autofill",
-                    updatedAt = 0
-                )
-            )
             callback.onSuccess()
         }
     }
