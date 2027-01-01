@@ -3,6 +3,7 @@ package com.safe.app.autofill
 import android.app.assist.AssistStructure
 import android.content.Context
 import android.os.CancellationSignal
+import android.text.InputType
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
@@ -65,11 +66,16 @@ class SafeAutofillService : AutofillService() {
                     }
 
                     if (cancellationSignal.isCanceled) return@launch
-                    if (usernameFields.isNotEmpty() && passwordFields.isNotEmpty()) {
-                        val saveInfo = SaveInfo.Builder(
-                            SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
-                            (usernameFields + passwordFields).toTypedArray()
-                        ).build()
+                    if (passwordFields.isNotEmpty()) {
+                        val saveDataType =
+                            if (usernameFields.isNotEmpty()) {
+                                SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
+                            } else {
+                                SaveInfo.SAVE_DATA_TYPE_PASSWORD
+                            }
+                        val saveFields = (usernameFields + passwordFields).distinct().toTypedArray()
+                        val saveInfo = SaveInfo.Builder(saveDataType, saveFields)
+                            .build()
                         responseBuilder.setSaveInfo(saveInfo)
                     }
                     callback.onSuccess(responseBuilder.build())
@@ -110,9 +116,14 @@ class SafeAutofillService : AutofillService() {
             }
             scope.launch {
                 try {
-                    SafeRepository(applicationContext).save(
+                    val repository = SafeRepository(applicationContext)
+                    val existing = repository.getCaptures().firstOrNull {
+                        it.category == appName &&
+                            it.username.equals(username, ignoreCase = true)
+                    }
+                    repository.save(
                         Capture(
-                            id = "",
+                            id = existing?.id.orEmpty(),
                             category = appName,
                             name = appName,
                             username = username,
@@ -155,7 +166,14 @@ class SafeAutofillService : AutofillService() {
                     node.className
                 )
             ).joinToString(" ").lowercase()
-        val isUsername = hints.any {
+        val usernameInput = node.inputType and
+            (
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS or
+                    InputType.TYPE_TEXT_VARIATION_PERSON_NAME or
+                    InputType.TYPE_TEXT_VARIATION_URI
+            ) != 0
+        val isUsername = usernameInput ||
+            hints.any {
             it.contains("username", true) ||
                 it.contains("email", true) ||
                 it.contains("login", true)
@@ -164,7 +182,14 @@ class SafeAutofillService : AutofillService() {
             hintText.contains("email") ||
             hintText.contains("login") ||
             hintText.contains("account")
-        val isPassword = hints.any { it.contains("password", true) } ||
+        val passwordInput = node.inputType and
+            (
+                InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+                    InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            ) != 0
+        val isPassword = passwordInput ||
+            hints.any { it.contains("password", true) } ||
             hintText.contains("password") ||
             hintText.contains("passwd")
         node.autofillId?.let {
