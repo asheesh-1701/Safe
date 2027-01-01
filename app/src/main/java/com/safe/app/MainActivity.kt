@@ -6,6 +6,9 @@ import android.content.ClipboardManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.autofill.AutofillManager
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -57,6 +60,12 @@ import java.io.File
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
         val initialCapture = if (
             intent.hasExtra("safe_autofill_name") &&
             intent.hasExtra("safe_autofill_username") &&
@@ -939,6 +948,40 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
                     ) {
                         Text(if (autofillEnabled) "Change or verify Autofill provider" else "Set Safe as default Autofill provider")
                     }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            val notificationsEnabled = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Amber.copy(alpha = 0.10f)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Save notifications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (notificationsEnabled) "Enabled: Safe can offer to save entered credentials"
+                        else "Disabled: enable notifications for the Save login fallback",
+                        color = if (notificationsEnabled) Ocean else Color(0xFFB42318)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                val activity = context as? FragmentActivity
+                                if (activity != null) {
+                                    ActivityCompat.requestPermissions(
+                                        activity,
+                                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                        1002
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Allow save notifications") }
                 }
             }
             Spacer(Modifier.height(16.dp))
