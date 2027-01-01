@@ -146,11 +146,27 @@ class SafeAutofillService : AutofillService() {
         passwordFields: MutableList<AutofillId>
     ) {
         val hints = node.autofillHints?.toList().orEmpty()
-        val hintText = (hints + listOfNotNull(node.idEntry, node.hint, node.text?.toString())).joinToString(" ").lowercase()
-        val isUsername = hints.any { it.contains("username", true) || it.contains("email", true) } ||
-            hintText.contains("username") || hintText.contains("email")
+        val hintText = (
+            hints +
+                listOfNotNull(
+                    node.idEntry,
+                    node.hint,
+                    node.text?.toString(),
+                    node.className
+                )
+            ).joinToString(" ").lowercase()
+        val isUsername = hints.any {
+            it.contains("username", true) ||
+                it.contains("email", true) ||
+                it.contains("login", true)
+        } ||
+            hintText.contains("username") ||
+            hintText.contains("email") ||
+            hintText.contains("login") ||
+            hintText.contains("account")
         val isPassword = hints.any { it.contains("password", true) } ||
-            hintText.contains("password")
+            hintText.contains("password") ||
+            hintText.contains("passwd")
         node.autofillId?.let {
             if (isPassword) passwordFields.add(it)
             else if (isUsername) usernameFields.add(it)
