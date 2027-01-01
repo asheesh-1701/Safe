@@ -2,6 +2,10 @@ package com.safe.app.autofill
 
 import android.app.assist.AssistStructure
 import android.content.Context
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.CancellationSignal
 import android.text.InputType
 import android.service.autofill.AutofillService
@@ -17,12 +21,14 @@ import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import com.safe.app.R
+import com.safe.app.MainActivity
 import com.safe.app.data.Capture
 import com.safe.app.data.SafeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 
 class SafeAutofillService : AutofillService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -67,6 +73,10 @@ class SafeAutofillService : AutofillService() {
                     }
 
                     if (cancellationSignal.isCanceled) return@launch
+                    val values = collectValues(structure, usernameFields, passwordFields)
+                    if (values.first.isNotBlank() && values.second.isNotBlank()) {
+                        showSaveFallback(targetPackage, values.first, values.second)
+                    }
                     if (passwordFields.isNotEmpty()) {
                         val saveDataType = if (usernameFields.isNotEmpty()) {
                             SaveInfo.SAVE_DATA_TYPE_USERNAME or
@@ -226,6 +236,55 @@ class SafeAutofillService : AutofillService() {
         for (windowIndex in 0 until structure.windowNodeCount) {
             collectTextNode(structure.getWindowNodeAt(windowIndex).rootViewNode, textById)
         }
+    }
+
+    private fun showSaveFallback(packageName: String, username: String, password: String) {
+        val keySource = "$packageName|$username|$password"
+        val key = MessageDigest.getInstance("SHA-256").digest(keySource.toByteArray()).joinToString("") {
+            "%02x".format(it)
+        }
+        val prefs = getSharedPreferences("safe_autofill_fallback", Context.MODE_PRIVATE)
+        if (prefs.getString("last_credential", null) == key) return
+        prefs.edit().putString("last_credential", key).apply()
+
+        val appName = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+        } catch (_: Exception) {
+            packageName
+        }
+
+        val channelId = "safe-save-login"
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(
+            NotificationChannel(
+                channelId,
+                "Save login with Safe",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply { description = "Suggestions to save credentials in Safe" }
+        )
+
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("safe_autofill_category", appName)
+            putExtra("safe_autofill_name", appName)
+            putExtra("safe_autofill_username", username)
+            putExtra("safe_autofill_password", password)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            key.hashCode(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = android.app.Notification.Builder(this, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Save login in Safe")
+            .setContentText(appName)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+        notificationManager.notify(key.hashCode(), notification)
     }
 
     private fun collectTextNode(node: AssistStructure.ViewNode, textById: MutableMap<AutofillId, String>) {

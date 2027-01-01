@@ -57,9 +57,24 @@ import java.io.File
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialCapture = if (
+            intent.hasExtra("safe_autofill_name") &&
+            intent.hasExtra("safe_autofill_username") &&
+            intent.hasExtra("safe_autofill_password")
+        ) {
+            Capture(
+                id = "",
+                category = intent.getStringExtra("safe_autofill_category").orEmpty(),
+                name = intent.getStringExtra("safe_autofill_name").orEmpty(),
+                username = intent.getStringExtra("safe_autofill_username").orEmpty(),
+                password = intent.getStringExtra("safe_autofill_password").orEmpty(),
+                notes = "Captured from Android Autofill",
+                updatedAt = 0
+            )
+        } else null
         setContent {
             SafeTheme {
-                SafeApp(repository = SafeRepository(this))
+                SafeApp(repository = SafeRepository(this), initialCapture = initialCapture)
             }
         }
     }
@@ -111,7 +126,7 @@ fun SafeTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SafeApp(repository: SafeRepository) {
+fun SafeApp(repository: SafeRepository, initialCapture: Capture? = null) {
     var unlocked by remember { mutableStateOf(!repository.hasPin()) }
     var setupNeeded by remember { mutableStateOf(!repository.hasPin()) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -134,7 +149,7 @@ fun SafeApp(repository: SafeRepository) {
     } else if (!unlocked) {
         UnlockScreen(repository) { unlocked = true }
     } else {
-        MainScreen(repository)
+        MainScreen(repository, initialCapture)
     }
 }
 
@@ -286,10 +301,10 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(repository: SafeRepository) {
+fun MainScreen(repository: SafeRepository, initialCapture: Capture? = null) {
     val captures by repository.captures().collectAsStateWithLifecycle(initialValue = emptyList())
-    var editing by remember { mutableStateOf<Capture?>(null) }
-    var showEditor by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(initialCapture) }
+    var showEditor by remember { mutableStateOf(initialCapture != null) }
     var showSettings by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf("Categories") }
