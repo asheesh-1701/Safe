@@ -4,6 +4,8 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
+import android.provider.Settings
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,14 +65,19 @@ class MainActivity : FragmentActivity() {
 private val Navy = Color(0xFF102A43)
 private val Sky = Color(0xFF7DD3FC)
 private val Soft = Color(0xFFF5F8FB)
+private val Amber = Color(0xFFF59E0B)
+private val Ocean = Color(0xFF2563EB)
 
 @Composable
 fun SafeTheme(content: @Composable () -> Unit) {
     val scheme = lightColorScheme(
         primary = Navy,
         secondary = Sky,
+        tertiary = Amber,
         surface = Color.White,
-        background = Soft
+        background = Soft,
+        primaryContainer = Sky.copy(alpha = 0.28f),
+        tertiaryContainer = Amber.copy(alpha = 0.16f)
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -826,6 +833,34 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Amber.copy(alpha = 0.12f)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Android Autofill", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Fill and save login credentials in supported Android apps.",
+                        color = Color.Gray
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            val intent = Intent(
+                                Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Enable Safe Autofill")
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Fingerprint / face unlock", Modifier.weight(1f))

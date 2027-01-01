@@ -30,6 +30,14 @@ class SafeRepository(context: Context) {
             }
         }
 
+    suspend fun getCaptures(): List<Capture> =
+        dao.getAll().mapNotNull { entity ->
+            runCatching {
+                val capture = gson.fromJson(encryption.decrypt(entity.encryptedPayload), Capture::class.java)
+                capture.copy(updatedAt = entity.updatedAt)
+            }.getOrNull()
+        }
+
     suspend fun save(capture: Capture) {
         val now = System.currentTimeMillis()
         val id = capture.id.ifBlank { Encryption.newId() }
