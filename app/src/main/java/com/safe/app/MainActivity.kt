@@ -62,21 +62,23 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-private val Navy = Color(0xFF102A43)
-private val Sky = Color(0xFF7DD3FC)
-private val Soft = Color(0xFFF5F8FB)
+private val Navy = Color(0xFF0F172A)
+private val Sky = Color(0xFF38BDF8)
+private val Soft = Color(0xFFF8FAFC)
 private val Amber = Color(0xFFF59E0B)
 private val Ocean = Color(0xFF2563EB)
+private val Indigo = Color(0xFF4F46E5)
+private val Slate = Color(0xFF64748B)
 
 @Composable
 fun SafeTheme(content: @Composable () -> Unit) {
     val scheme = lightColorScheme(
-        primary = Navy,
-        secondary = Sky,
+        primary = Ocean,
+        secondary = Indigo,
         tertiary = Amber,
         surface = Color.White,
         background = Soft,
-        primaryContainer = Sky.copy(alpha = 0.28f),
+        primaryContainer = Sky.copy(alpha = 0.22f),
         tertiaryContainer = Amber.copy(alpha = 0.16f)
     )
     MaterialTheme(colorScheme = scheme, content = content)
@@ -118,7 +120,7 @@ fun SetupScreen(repository: SafeRepository, onComplete: () -> Unit) {
     var error by remember { mutableStateOf("") }
 
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B1F33), Navy))).padding(24.dp),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF172554), Ocean, Indigo))).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -224,7 +226,7 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B1F33), Navy))).padding(24.dp),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF172554), Ocean, Indigo))).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -305,7 +307,8 @@ fun MainScreen(repository: SafeRepository) {
                 title = {
                     Text(
                         selectedCategory ?: "Safe",
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 },
                 navigationIcon = {
@@ -326,8 +329,9 @@ fun MainScreen(repository: SafeRepository) {
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { editing = null; showEditor = true },
-                containerColor = Navy,
-                contentColor = Color.White
+                containerColor = Amber,
+                contentColor = Navy,
+                shape = RoundedCornerShape(18.dp)
             ) { Icon(Icons.Default.Add, contentDescription = "Add capture") }
         }
     ) { padding ->
@@ -343,7 +347,13 @@ fun MainScreen(repository: SafeRepository) {
                     placeholder = { Text("Search your vault") },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     shape = RoundedCornerShape(16.dp),
-                    singleLine = true
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Ocean,
+                        unfocusedBorderColor = Color(0xFFE2E8F0),
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    )
                 )
             }
             if (selectedCategory == null) {
@@ -357,7 +367,17 @@ fun MainScreen(repository: SafeRepository) {
                                 selected = viewMode == mode,
                                 onClick = { viewMode = mode },
                                 label = { Text(mode) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Ocean,
+                                    selectedLabelColor = Color.White
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = viewMode == mode,
+                                    borderColor = Color(0xFFD7DEE8),
+                                    selectedBorderColor = Ocean
+                                )
                             )
                         }
                     }
@@ -399,11 +419,12 @@ fun MainScreen(repository: SafeRepository) {
                                     .padding(bottom = 10.dp)
                                     .clickable { selectedCategory = category },
                                 shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White)
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
-                                        Icon(Icons.Default.Folder, null, tint = Navy, modifier = Modifier.padding(12.dp))
+                                    Surface(shape = RoundedCornerShape(12.dp), color = Indigo.copy(alpha = 0.10f), modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Default.Folder, null, tint = Indigo, modifier = Modifier.padding(12.dp))
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
@@ -543,11 +564,11 @@ fun CaptureCard(capture: Capture, repository: SafeRepository, onClick: () -> Uni
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = Sky.copy(alpha = 0.18f), modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Default.Key, null, tint = Navy, modifier = Modifier.padding(12.dp))
+            Surface(shape = RoundedCornerShape(12.dp), color = Ocean.copy(alpha = 0.10f), modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Default.Key, null, tint = Ocean, modifier = Modifier.padding(12.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
