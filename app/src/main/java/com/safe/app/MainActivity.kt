@@ -8,6 +8,9 @@ import android.provider.Settings
 import android.view.autofill.AutofillManager
 import android.Manifest
 import android.content.pm.PackageManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import androidx.core.app.ActivityCompat
 import android.net.Uri
 import android.widget.Toast
@@ -982,6 +985,35 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Allow save notifications") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val channelId = "safe-save-login"
+                            val notificationManager = context.getSystemService(NotificationManager::class.java)
+                            notificationManager.createNotificationChannel(
+                                NotificationChannel(
+                                    channelId,
+                                    "Save login with Safe",
+                                    NotificationManager.IMPORTANCE_HIGH
+                                )
+                            )
+                            val pendingIntent = PendingIntent.getActivity(
+                                context,
+                                9001,
+                                Intent(context, MainActivity::class.java),
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                            val notification = android.app.Notification.Builder(context, channelId)
+                                .setSmallIcon(R.mipmap.ic_launcher)
+                                .setContentTitle("Save login in Safe")
+                                .setContentText("Test notification")
+                                .setContentIntent(pendingIntent)
+                                .setAutoCancel(true)
+                                .build()
+                            notificationManager.notify(9001, notification)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Test save notification") }
                 }
             }
             Spacer(Modifier.height(16.dp))
