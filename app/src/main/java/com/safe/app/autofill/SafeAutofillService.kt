@@ -12,6 +12,7 @@ import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.service.autofill.SaveInfo
+import android.service.autofill.CustomDescription
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
@@ -67,14 +68,22 @@ class SafeAutofillService : AutofillService() {
 
                     if (cancellationSignal.isCanceled) return@launch
                     if (passwordFields.isNotEmpty()) {
-                        val saveDataType =
-                            if (usernameFields.isNotEmpty()) {
-                                SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
-                            } else {
-                                SaveInfo.SAVE_DATA_TYPE_PASSWORD
-                            }
+                        val saveDataType = if (usernameFields.isNotEmpty()) {
+                            SaveInfo.SAVE_DATA_TYPE_USERNAME or
+                                SaveInfo.SAVE_DATA_TYPE_PASSWORD or
+                                SaveInfo.SAVE_DATA_TYPE_GENERIC
+                        } else {
+                            SaveInfo.SAVE_DATA_TYPE_PASSWORD or
+                                SaveInfo.SAVE_DATA_TYPE_GENERIC
+                        }
                         val saveFields = (usernameFields + passwordFields).distinct().toTypedArray()
+                        val saveDescription = RemoteViews(applicationContext.packageName, R.layout.autofill_dataset)
+                        saveDescription.setTextViewText(R.id.autofill_name, "Save login in Safe")
+                        saveDescription.setTextViewText(R.id.autofill_username, "Encrypted password manager")
                         val saveInfo = SaveInfo.Builder(saveDataType, saveFields)
+                            .setCustomDescription(
+                                CustomDescription.Builder(saveDescription).build()
+                            )
                             .build()
                         responseBuilder.setSaveInfo(saveInfo)
                     }
