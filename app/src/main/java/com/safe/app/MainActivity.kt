@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,13 +64,34 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-private val Navy = Color(0xFF0F172A)
-private val Sky = Color(0xFF38BDF8)
-private val Soft = Color(0xFFF8FAFC)
-private val Amber = Color(0xFFF59E0B)
-private val Ocean = Color(0xFF2563EB)
-private val Indigo = Color(0xFF4F46E5)
-private val Slate = Color(0xFF64748B)
+private val Navy = Color(0xFF31443D)
+private val Sky = Color(0xFFA8C3B6)
+private val Soft = Color(0xFFF5F3ED)
+private val Amber = Color(0xFFC9A96E)
+private val Ocean = Color(0xFF6F9A8B)
+private val Indigo = Color(0xFF839A90)
+private val Slate = Color(0xFF6B756F)
+private val Cream = Color(0xFFFAF8F2)
+
+fun Modifier.sageTexture(): Modifier = this.drawBehind {
+    drawRect(Cream)
+    val dotColor = Ocean.copy(alpha = 0.055f)
+    val spacing = 18.dp.toPx()
+    var y = spacing
+    while (y < size.height) {
+        var x = spacing
+        while (x < size.width) {
+            drawCircle(dotColor, radius = 1.15f, center = Offset(x, y))
+            x += spacing
+        }
+        y += spacing
+    }
+    val lineColor = Indigo.copy(alpha = 0.028f)
+    for (i in 1..6) {
+        val yLine = size.height * i / 7f
+        drawLine(lineColor, Offset(0f, yLine), Offset(size.width, yLine - 12f), 1f)
+    }
+}
 
 @Composable
 fun SafeTheme(content: @Composable () -> Unit) {
@@ -78,8 +101,10 @@ fun SafeTheme(content: @Composable () -> Unit) {
         tertiary = Amber,
         surface = Color.White,
         background = Soft,
-        primaryContainer = Sky.copy(alpha = 0.22f),
-        tertiaryContainer = Amber.copy(alpha = 0.16f)
+        primaryContainer = Sky.copy(alpha = 0.18f),
+        tertiaryContainer = Amber.copy(alpha = 0.12f),
+        onSurface = Navy,
+        onBackground = Navy
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -120,7 +145,7 @@ fun SetupScreen(repository: SafeRepository, onComplete: () -> Unit) {
     var error by remember { mutableStateOf("") }
 
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF172554), Ocean, Indigo))).padding(24.dp),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFE7EEE8), Sky, Ocean))).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -168,12 +193,12 @@ fun PinField(value: String, label: String, onValueChange: (String) -> Unit) {
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            focusedLabelColor = Sky,
-            unfocusedLabelColor = Color.White.copy(alpha = 0.7f),
-            focusedBorderColor = Sky,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.4f)
+            focusedTextColor = Navy,
+            unfocusedTextColor = Navy,
+            focusedLabelColor = Ocean,
+            unfocusedLabelColor = Slate,
+            focusedBorderColor = Ocean,
+            unfocusedBorderColor = Slate.copy(alpha = 0.55f)
         )
     )
 }
@@ -226,7 +251,7 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF172554), Ocean, Indigo))).padding(24.dp),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFE7EEE8), Sky, Ocean))).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -336,7 +361,7 @@ fun MainScreen(repository: SafeRepository) {
         }
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().sageTexture().padding(padding).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(bottom = 96.dp)
         ) {
             item {
@@ -350,7 +375,7 @@ fun MainScreen(repository: SafeRepository) {
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Ocean,
-                        unfocusedBorderColor = Color(0xFFE2E8F0),
+                        unfocusedBorderColor = Color(0xFFDADFD8),
                         focusedContainerColor = Color.White,
                         unfocusedContainerColor = Color.White
                     )
@@ -375,7 +400,7 @@ fun MainScreen(repository: SafeRepository) {
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = viewMode == mode,
-                                    borderColor = Color(0xFFD7DEE8),
+                                    borderColor = Color(0xFFDADFD8),
                                     selectedBorderColor = Ocean
                                 )
                             )
