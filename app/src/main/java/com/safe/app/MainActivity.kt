@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.provider.Settings
+import android.view.autofill.AutofillManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -858,6 +859,16 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
     var exportPassword by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var biometric by remember { mutableStateOf(repository.biometricEnabled()) }
+    var autofillEnabled by remember {
+        mutableStateOf(
+            try {
+                val service = context.getSystemService(AutofillManager::class.java).getAutofillServiceComponentName()
+                service?.packageName == context.packageName
+            } catch (_: Exception) {
+                false
+            }
+        )
+    }
 
     BackHandler { onDismiss() }
 
@@ -893,8 +904,16 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
                         color = Color.Gray
                     )
                     Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (autofillEnabled) "Safe is the active Autofill provider"
+                        else "Safe is not the active Autofill provider",
+                        color = if (autofillEnabled) Ocean else Color(0xFFB42318),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = {
+                            autofillEnabled = false
                             val intent = Intent(
                                 Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
                                 Uri.parse("package:${context.packageName}")
@@ -903,7 +922,7 @@ fun SettingsSheet(repository: SafeRepository, onDismiss: () -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Enable Safe Autofill")
+                        Text(if (autofillEnabled) "Change or verify Autofill provider" else "Set Safe as default Autofill provider")
                     }
                 }
             }
