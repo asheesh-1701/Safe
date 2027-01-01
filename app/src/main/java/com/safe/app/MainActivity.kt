@@ -61,6 +61,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : FragmentActivity() {
+    private var initialCaptureState by mutableStateOf<Capture?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (
@@ -69,7 +71,7 @@ class MainActivity : FragmentActivity() {
         ) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
-        val initialCapture = if (
+        initialCaptureState = if (
             intent.hasExtra("safe_autofill_name") &&
             intent.hasExtra("safe_autofill_username") &&
             intent.hasExtra("safe_autofill_password")
@@ -86,8 +88,28 @@ class MainActivity : FragmentActivity() {
         } else null
         setContent {
             SafeTheme {
-                SafeApp(repository = SafeRepository(this), initialCapture = initialCapture)
+                SafeApp(repository = SafeRepository(this), initialCapture = initialCaptureState)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (
+            intent.hasExtra("safe_autofill_name") &&
+            intent.hasExtra("safe_autofill_username") &&
+            intent.hasExtra("safe_autofill_password")
+        ) {
+            initialCaptureState = Capture(
+                id = "",
+                category = intent.getStringExtra("safe_autofill_category").orEmpty(),
+                name = intent.getStringExtra("safe_autofill_name").orEmpty(),
+                username = intent.getStringExtra("safe_autofill_username").orEmpty(),
+                password = intent.getStringExtra("safe_autofill_password").orEmpty(),
+                notes = "Captured from Android Autofill",
+                updatedAt = 0
+            )
         }
     }
 }
@@ -315,8 +337,8 @@ fun UnlockScreen(repository: SafeRepository, onUnlocked: () -> Unit) {
 @Composable
 fun MainScreen(repository: SafeRepository, initialCapture: Capture? = null) {
     val captures by repository.captures().collectAsStateWithLifecycle(initialValue = emptyList())
-    var editing by remember { mutableStateOf(initialCapture) }
-    var showEditor by remember { mutableStateOf(initialCapture != null) }
+    var editing by remember(initialCapture) { mutableStateOf(initialCapture) }
+    var showEditor by remember(initialCapture) { mutableStateOf(initialCapture != null) }
     var showSettings by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf("Categories") }

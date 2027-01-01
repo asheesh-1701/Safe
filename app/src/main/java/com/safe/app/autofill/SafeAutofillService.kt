@@ -73,10 +73,6 @@ class SafeAutofillService : AutofillService() {
                     }
 
                     if (cancellationSignal.isCanceled) return@launch
-                    val values = collectValues(structure, usernameFields, passwordFields)
-                    if (values.first.isNotBlank() && values.second.isNotBlank()) {
-                        showSaveFallback(targetPackage, values.first, values.second)
-                    }
                     if (passwordFields.isNotEmpty()) {
                         val saveDataType = if (usernameFields.isNotEmpty()) {
                             SaveInfo.SAVE_DATA_TYPE_USERNAME or
@@ -133,6 +129,7 @@ class SafeAutofillService : AutofillService() {
             } catch (_: Exception) {
                 appPackage
             }
+            showSaveFallback(appPackage, username, password)
             scope.launch {
                 try {
                     val repository = SafeRepository(applicationContext)
